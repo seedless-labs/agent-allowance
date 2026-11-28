@@ -1,0 +1,9 @@
+*.json
+!package.json
+!vercel.json
+!package-lock.json
+spike.cjs
+allowance.cjs
+x402-pay.cjs
+.env*
+*.test.cjs

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>seedless agent allowance, try it</title>
+<style>
+  :root { --blue:#00AEFF; --ink:#0A0A0A; --slate:#5B5B5B; --sky:#EAF6FF; --line:#E6E6E6; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; color:var(--ink); background:#fff; }
+  main { max-width:620px; margin:0 auto; padding:48px 20px 64px; }
+  h1 { font-size:28px; line-height:1.2; margin:0 0 8px; letter-spacing:-0.01em; }
+  h1 span { color:var(--blue); }
+  p.lede { color:var(--slate); margin:0 0 28px; }
+  button { appearance:none; border:0; border-radius:14px; background:var(--blue); color:#fff; font:600 17px/1 inherit; padding:16px 22px; width:100%; cursor:pointer; }
+  button:disabled { opacity:.55; cursor:default; }
+  .say { display:grid; grid-template-columns:auto 1fr; gap:8px; margin-bottom:10px; }
+  .say button.mic { width:auto; background:var(--sky); color:var(--ink); padding:14px 16px; }
+  .say button.mic.on { background:var(--blue); color:#fff; }
+  .say input { border:1px solid var(--line); border-radius:14px; padding:14px 16px; font:16px/1.2 inherit; color:var(--ink); min-width:0; }
+  .say input:focus { outline:2px solid var(--blue); outline-offset:-1px; border-color:transparent; }
+  .readback { margin:0 0 12px; padding:12px 14px; border-radius:12px; background:var(--sky); font-size:15px; display:none; }
+  ol { list-style:none; margin:28px 0 0; padding:0; }
+  li { border:1px solid var(--line); border-radius:14px; padding:14px 16px; margin-bottom:10px; display:grid; grid-template-columns:28px 1fr; gap:4px 10px; }
+  li .mark { width:22px; height:22px; border-radius:50%; border:2px solid var(--line); margin-top:2px; display:grid; place-items:center; font-size:13px; color:#fff; }
+  li.run .mark { border-color:var(--blue); border-top-color:transparent; animation:spin .8s linear infinite; }
+  li.ok .mark { background:var(--blue); border-color:var(--blue); }
+  li.ok .mark::after { content:"✓"; }
+  li.fail .mark { background:var(--ink); border-color:var(--ink); }
+  li.fail .mark::after { content:"×"; }
+  li .title { font-weight:600; }
+  li .detail { grid-column:2; color:var(--slate); font-size:14px; word-break:break-word; }
+  li .detail a { color:var(--blue); text-decoration:none; }
+  li.ok.refusal { background:var(--sky); border-color:var(--sky); }
+  .err { margin-top:16px; padding:12px 14px; border-radius:12px; background:var(--sky); font-size:14px; display:none; }
+  footer { margin-top:32px; color:var(--slate); font-size:13px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion:reduce) { li.run .mark { animation:none; border-top-color:var(--blue); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>give an ai agent a <span>capped</span> allowance</h1>
+  <p class="lede">tell the agent what to do, out loud or typed, or just press run. an agent gets $0.10 to spend, $0.05 a payment, for 15 minutes. it pays a seedless link, the seller gets naira in seconds, then it tries to overspend and the chain says no. it runs on solana mainnet. you spend nothing.</p>
+  <div class="say">
+    <button class="mic" id="mic" type="button" aria-label="speak to the agent">speak</button>
+    <input id="said" type="text" placeholder="pay the link, then try 20 cents" autocomplete="off" enterkeyhint="go">
+  </div>
+  <p class="readback" id="readback" aria-live="polite"></p>
+  <button id="go">run it</button>
+  <ol>
+    <li data-step="quote"><span class="mark"></span><span class="title">the agent asks for the price</span><span class="detail">it opens a paid link and gets a 402 with the terms</span></li>
+    <li data-step="allowance"><span class="mark"></span><span class="title">the wallet grants the allowance</span><span class="detail">in the app this is your face. here a demo wallet signs it</span></li>
+    <li data-step="pay"><span class="mark"></span><span class="title">the agent pays, the seller gets naira</span><span class="detail">we cover the gas</span></li>
+    <li data-step="overcap" class="refusal"><span class="mark"></span><span class="title">the agent tries to overspend</span><span class="detail" id="trydetail">it signs $0.06, above the cap</span></li>
+  </ol>
+  <div class="err" id="err"></div>
+  <footer>seedless orchestrates audited infrastructure. seedless itself has not been audited. caps are enforced by the lazorkit program onchain, not by our server.</footer>
+</main>
+<script src="/judge/intent.js"></script>
+<script>
+const tx = (sig) => `<a href="https://solscan.io/tx/${sig}" target="_blank" rel="noopener">${sig.slice(0, 8)}…</a>`;
+const acct = (a) => `<a href="https://solscan.io/account/${a}" target="_blank" rel="noopener">${a.slice(0, 6)}…</a>`;
+const DETAIL = {
+  quote: (d) => `402: ${d.price} usdc to ${acct(d.payTo)}`,
+  allowance: (d) => `${d.cap} total, ${d.perPayment} a payment, ${d.minutes} min. wallet ${acct(d.wallet)}, agent key ${acct(d.agent)}. ${tx(d.tx)}`,
+  pay: (d) => `paid in ${(d.ms / 1000).toFixed(1)}s. ${tx(d.tx)}. payout order ${d.order}${d.naira ? `, ₦${Number(d.naira).toLocaleString()}` : ''}${d.statusUrl ? `. <a href="${d.statusUrl}" target="_blank" rel="noopener">track it</a>` : ''}`,
+  overcap: (d) => d.state === 'ok'
+    ? `refused onchain${d.code != null ? ` (error ${d.code})` : ''}. tried ${d.tried}. nothing moved`
+    : `it went through. that should not happen`,
+};
+const go = document.getElementById('go');
+const err = document.getElementById('err');
+const mic = document.getElementById('mic');
+const said = document.getElementById('said');
+const readback = document.getElementById('readback');
+const trydetail = document.getElementById('trydetail');
+let plan = null; // what the judge asked for, once read back
+
+function speak(text) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; speechSynthesis.speak(u);
+}
+function hear(text, aloud) {
+  const r = window.seedlessIntent.parse(text);
+  readback.textContent = r.readBack; readback.style.display = 'block';
+  if (aloud) speak(r.readBack);
+  plan = r.ok ? r : null;
+  if (plan) {
+    trydetail.textContent = `it signs $${(plan.tryCents / 100).toFixed(2)}, above the cap`;
+    go.textContent = 'confirm and run';
+  }
+}
+said.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); hear(said.value, false); } });
+said.addEventListener('input', () => { plan = null; go.textContent = 'run it'; });
+
+const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!Rec) { mic.style.display = 'none'; document.querySelector('.say').style.gridTemplateColumns = '1fr'; }
+else {
+  let rec = null;
+  mic.onclick = () => {
+    if (rec) { rec.stop(); return; }
+    rec = new Rec(); rec.lang = 'en-US'; rec.interimResults = true; rec.maxAlternatives = 1;
+    mic.classList.add('on'); mic.textContent = 'listening';
+    rec.onresult = (e) => {
+      const t = Array.from(e.results).map((x) => x[0].transcript).join(' ');
+      said.value = t;
+      if (e.results[e.results.length - 1].isFinal) hear(t, true);
+    };
+    rec.onerror = (e) => {
+      readback.textContent = e.error === 'not-allowed' ? 'the mic is blocked here. type it instead.' : 'i did not catch that. say it again or type it.';
+      readback.style.display = 'block';
+    };
+    rec.onend = () => { rec = null; mic.classList.remove('on'); mic.textContent = 'speak'; };
+    rec.start();
+  };
+}
+
+go.onclick = async () => {
+  if (!plan && said.value.trim()) { hear(said.value, false); if (!plan) return; }
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  go.disabled = true; go.textContent = 'running…'; err.style.display = 'none';
+  document.querySelectorAll('li').forEach((li) => { li.classList.remove('run', 'ok', 'fail'); });
+  let running = null;
+  try {
+    const res = await fetch('/api/judge', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tryCents: plan ? plan.tryCents : window.seedlessIntent.TRY_DEFAULT }),
+    });
+    if (res.status === 429) throw new Error('too many runs from here. try again in an hour');
+    if (!res.ok || !res.body) throw new Error(`the server said ${res.status}`);
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i; while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue;
+        const d = JSON.parse(line);
+        if (d.step === 'error') throw new Error(d.message);
+        if (d.step === 'done') continue;
+        const li = document.querySelector(`li[data-step="${d.step}"]`); if (!li) continue;
+        li.classList.remove('run', 'ok', 'fail'); li.classList.add(d.state);
+        running = d.state === 'run' ? li : null;
+        if (d.state !== 'run') li.querySelector('.detail').innerHTML = DETAIL[d.step](d);
+      }
+    }
+  } catch (e) {
+    if (running) { running.classList.remove('run'); running.classList.add('fail'); }
+    err.textContent = String(e.message || e); err.style.display = 'block';
+  }
+  go.disabled = false; go.textContent = 'run it again';
+};
+</script>
+</body>
+</html>

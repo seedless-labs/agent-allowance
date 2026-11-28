@@ -1,0 +1,6 @@
+{
+  "functions": {
+    "api/judge.js": { "maxDuration": 60, "includeFiles": "{lazor.cjs,lib/**,judge/intent.js}" }
+  },
+  "rewrites": [{ "source": "/", "destination": "/judge/index.html" }]
+}
