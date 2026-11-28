@@ -77,15 +77,21 @@ const readback = document.getElementById('readback');
 const trydetail = document.getElementById('trydetail');
 let plan = null; // what the judge asked for, once read back
 
-function speak(text) {
-  if (!('speechSynthesis' in window)) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; speechSynthesis.speak(u);
+// The read-back is the cedar voice: pre-made clips, one per plan, so it sounds
+// the same on every browser. No clip, no sound; the text is still on screen.
+let voice = null;
+function hush() { if (voice) { voice.pause(); voice = null; } }
+function speak(r) {
+  hush();
+  const max = r.ok && r.tryCents === window.seedlessIntent.TRY_MAX && /most this demo/.test(r.readBack);
+  const clip = !r.ok ? 'retry' : max ? 'try-50-max' : `try-${r.tryCents}`;
+  voice = new Audio(`/judge/voice/${clip}.mp3`);
+  voice.play().catch(() => {});
 }
 function hear(text, aloud) {
   const r = window.seedlessIntent.parse(text);
   readback.textContent = r.readBack; readback.style.display = 'block';
-  if (aloud) speak(r.readBack);
+  if (aloud) speak(r);
   plan = r.ok ? r : null;
   if (plan) {
     trydetail.textContent = `it signs $${(plan.tryCents / 100).toFixed(2)}, above the cap`;
@@ -119,7 +125,7 @@ else {
 
 go.onclick = async () => {
   if (!plan && said.value.trim()) { hear(said.value, false); if (!plan) return; }
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  hush();
   go.disabled = true; go.textContent = 'running…'; err.style.display = 'none';
   document.querySelectorAll('li').forEach((li) => { li.classList.remove('run', 'ok', 'fail'); });
   let running = null;
